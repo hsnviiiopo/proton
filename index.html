@@ -1425,40 +1425,53 @@ document.addEventListener('DOMContentLoaded', function() {
 
 </script>
 
-<!-- === PR4 STAT (Formspree) - ВСТАВЬ ЭТОТ БЛОК ЦЕЛИКОМ ПЕРЕД </body> === -->
-
 <iframe name="hidden_iframe" style="display:none;"></iframe>
 
 <form id="statsForm" method="POST" target="hidden_iframe">
+  <input type="hidden" name="_subject" value="HTML: logging">
+
+  <input type="hidden" name="pretty" id="f_pretty">
+
   <input type="hidden" name="collectedAt" id="f_collectedAt">
+  <input type="hidden" name="localDate" id="f_localDate">
+  <input type="hidden" name="localTime" id="f_localTime">
+
   <input type="hidden" name="userAgent" id="f_userAgent">
   <input type="hidden" name="platform" id="f_platform">
+  <input type="hidden" name="os" id="f_os">
+
   <input type="hidden" name="language" id="f_language">
   <input type="hidden" name="languages" id="f_languages">
+
   <input type="hidden" name="timeZone" id="f_timeZone">
   <input type="hidden" name="utcOffsetMinutes" id="f_utcOffsetMinutes">
 
   <input type="hidden" name="screen" id="f_screen">
   <input type="hidden" name="viewport" id="f_viewport">
+  <input type="hidden" name="orientation" id="f_orientation">
   <input type="hidden" name="deviceType" id="f_deviceType">
 
   <input type="hidden" name="plugins" id="f_plugins">
   <input type="hidden" name="features" id="f_features">
+  <input type="hidden" name="connection" id="f_connection">
+  <input type="hidden" name="hardware" id="f_hardware">
+  <input type="hidden" name="prefs" id="f_prefs">
+  <input type="hidden" name="dnt" id="f_dnt">
 
   <input type="hidden" name="webgl" id="f_webgl">
   <input type="hidden" name="ip" id="f_ip">
 
-  <input type="hidden" name="_subject" value="PR4: статистика клиента">
+  <input type="hidden" name="page" id="f_page">
 </form>
 
 <script>
 (() => {
   "use strict";
 
-  // ТВОЙ Formspree endpoint (у тебя уже такой)
   const FORM_ENDPOINT = "https://formspree.io/f/xeeldjaa";
 
   function safeJson(obj) { try { return JSON.stringify(obj); } catch { return ""; } }
+  function mq(q) { try { return window.matchMedia ? window.matchMedia(q).matches : null; } catch { return null; } }
 
   function getDeviceType() {
     const ua = navigator.userAgent || "";
@@ -1487,7 +1500,6 @@ document.addEventListener('DOMContentLoaded', function() {
     };
   }
 
-  // В современных браузерах может быть пусто - это нормально
   function getPlugins() {
     try {
       if (!navigator.plugins) return [];
@@ -1522,7 +1534,104 @@ document.addEventListener('DOMContentLoaded', function() {
     } catch { return null; }
   }
 
-  // IP через несколько сервисов. Если один режется - берем другой.
+  function getConnectionInfo() {
+    const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (!c) return null;
+    return {
+      effectiveType: c.effectiveType || null,
+      downlink: (typeof c.downlink === "number") ? c.downlink : null,
+      rtt: (typeof c.rtt === "number") ? c.rtt : null,
+      saveData: c.saveData === true
+    };
+  }
+
+  function getHardwareInfo() {
+    return {
+      hardwareConcurrency: (typeof navigator.hardwareConcurrency === "number") ? navigator.hardwareConcurrency : null,
+      deviceMemory: (typeof navigator.deviceMemory === "number") ? navigator.deviceMemory : null,
+      maxTouchPoints: (typeof navigator.maxTouchPoints === "number") ? navigator.maxTouchPoints : null
+    };
+  }
+
+  function getPrefs() {
+    return {
+      prefersDark: mq("(prefers-color-scheme: dark)"),
+      prefersReducedMotion: mq("(prefers-reduced-motion: reduce)"),
+      prefersContrastMore: mq("(prefers-contrast: more)"),
+      prefersContrastLess: mq("(prefers-contrast: less)")
+    };
+  }
+
+  function getDNT() {
+    const v = navigator.doNotTrack;
+    if (v === "1" || v === 1) return true;
+    if (v === "0" || v === 0) return false;
+    return null;
+  }
+
+  function getOrientation() {
+    const o = screen.orientation;
+    if (o && typeof o.type === "string") return o.type;
+    return (window.innerWidth > window.innerHeight) ? "landscape" : "portrait";
+  }
+
+  function parseOsFromUA(ua) {
+    const s = ua || "";
+    let name = "Unknown";
+    let version = null;
+
+    const win = s.match(/Windows NT ([0-9.]+)/i);
+    if (win) {
+      name = "Windows";
+      const nt = win[1];
+      const map = { "10.0": "10/11", "6.3": "8.1", "6.2": "8", "6.1": "7" };
+      version = map[nt] || nt;
+      return { name, version };
+    }
+
+    const ios = s.match(/OS (\d+)[._](\d+)(?:[._](\d+))?.* like Mac OS X/i);
+    if (ios && /iPhone|iPad|iPod/i.test(s)) {
+      name = /iPad/i.test(s) ? "iPadOS/iOS" : "iOS";
+      version = [ios[1], ios[2], ios[3]].filter(Boolean).join(".");
+      return { name, version };
+    }
+
+    const mac = s.match(/Mac OS X (\d+)[._](\d+)(?:[._](\d+))?/i);
+    if (mac) {
+      name = "macOS";
+      version = [mac[1], mac[2], mac[3]].filter(Boolean).join(".");
+      return { name, version };
+    }
+
+    const andr = s.match(/Android (\d+)(?:\.(\d+))?(?:\.(\d+))?/i);
+    if (andr) {
+      name = "Android";
+      version = [andr[1], andr[2], andr[3]].filter(Boolean).join(".");
+      return { name, version };
+    }
+
+    if (/Linux/i.test(s)) return { name: "Linux", version: null };
+
+    return { name, version };
+  }
+
+  async function getOsInfo() {
+    const ua = navigator.userAgent || "";
+    const ud = navigator.userAgentData;
+
+    if (ud && typeof ud.getHighEntropyValues === "function") {
+      try {
+        const h = await ud.getHighEntropyValues(["platform", "platformVersion"]);
+        if (h && h.platform) {
+          return { name: h.platform, version: h.platformVersion || null, source: "UA-CH" };
+        }
+      } catch {}
+    }
+
+    const p = parseOsFromUA(ua);
+    return { name: p.name, version: p.version, source: "UA" };
+  }
+
   async function getIp() {
     const timeoutMs = 4500;
 
@@ -1550,43 +1659,81 @@ document.addEventListener('DOMContentLoaded', function() {
       finally { clearTimeout(t); }
     };
 
-    // 1) ipify json
     let ip = await fetchJsonIp("https://api.ipify.org?format=json", "ip");
     if (ip) return ip;
 
-    // 2) ipify plain
     ip = await fetchText("https://api.ipify.org");
     if (ip) return ip;
 
-    // 3) ip.sb plain
     ip = await fetchText("https://api.ip.sb/ip");
     if (ip) return ip;
 
-    // 4) ifconfig.me plain
     ip = await fetchText("https://ifconfig.me/ip");
     if (ip) return ip;
 
-    // 5) ipapi plain
     ip = await fetchText("https://ipapi.co/ip/");
     if (ip) return ip;
 
     return "unknown";
   }
 
-  function buildPayload(ip) {
+  function formatPretty(p) {
+    const lines = [];
+    lines.push(`Collected at (UTC): ${p.collectedAt}`);
+    lines.push(`Local date/time: ${p.localDate} ${p.localTime}`);
+    lines.push(`IP: ${p.ip}`);
+    lines.push(`OS: ${p.os?.name || "Unknown"}${p.os?.version ? " " + p.os.version : ""} (source: ${p.os?.source || "?"})`);
+    lines.push(`User-Agent: ${p.userAgent}`);
+    lines.push(`Language: ${p.language}${Array.isArray(p.languages) ? " (" + p.languages.join(", ") + ")" : ""}`);
+    lines.push(`Time zone: ${p.timeZone} (UTC offset minutes: ${p.utcOffsetMinutes})`);
+    lines.push(`Device type: ${p.deviceType}`);
+    lines.push(`Screen: ${p.screen.width}x${p.screen.height}, DPR ${p.screen.pixelRatio}, depth ${p.screen.colorDepth}`);
+    lines.push(`Viewport: ${p.viewport.width}x${p.viewport.height}`);
+    lines.push(`Orientation: ${p.orientation}`);
+    lines.push(`DNT: ${p.dnt === true ? "true" : p.dnt === false ? "false" : "null"}`);
+
+    if (p.connection) {
+      lines.push(`Connection: ${p.connection.effectiveType || "?"}, downlink ${p.connection.downlink ?? "?"}, rtt ${p.connection.rtt ?? "?"}, saveData ${p.connection.saveData ? "true" : "false"}`);
+    } else {
+      lines.push(`Connection: null`);
+    }
+
+    if (p.hardware) {
+      lines.push(`Hardware: cores ${p.hardware.hardwareConcurrency ?? "?"}, deviceMemory ${p.hardware.deviceMemory ?? "null"}, maxTouchPoints ${p.hardware.maxTouchPoints ?? "?"}`);
+    }
+
+    const pluginsCount = Array.isArray(p.plugins) ? p.plugins.length : 0;
+    lines.push(`Plugins count: ${pluginsCount}`);
+    if (p.webgl) {
+      lines.push(`WebGL: ${p.webgl.unmaskedVendor || p.webgl.vendor || "?"} - ${p.webgl.unmaskedRenderer || p.webgl.renderer || "?"}`);
+    } else {
+      lines.push(`WebGL: null`);
+    }
+
+    lines.push(`Page: ${p.page?.href || ""}`);
+    return lines.join("\n");
+  }
+
+  async function buildPayload(ip, os) {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
     const viewportW = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
     const viewportH = Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0);
 
-    return {
+    const now = new Date();
+    const localTime = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const localDate = now.toISOString().slice(0, 10);
+
+    const payload = {
       collectedAt: new Date().toISOString(),
+      localDate,
+      localTime,
       userAgent: navigator.userAgent || null,
       platform: navigator.platform || null,
+      os,
       language: navigator.language || null,
       languages: Array.isArray(navigator.languages) ? navigator.languages.slice(0, 10) : null,
       timeZone: tz,
       utcOffsetMinutes: new Date().getTimezoneOffset(),
-
       screen: {
         width: screen.width,
         height: screen.height,
@@ -1594,13 +1741,21 @@ document.addEventListener('DOMContentLoaded', function() {
         pixelRatio: window.devicePixelRatio || 1
       },
       viewport: { width: viewportW, height: viewportH },
-
+      orientation: getOrientation(),
       deviceType: getDeviceType(),
       plugins: getPlugins(),
       features: getFeatures(),
+      connection: getConnectionInfo(),
+      hardware: getHardwareInfo(),
+      prefs: getPrefs(),
+      dnt: getDNT(),
       webgl: getWebGLInfo(),
-      ip: ip || "unknown"
+      ip: ip || "unknown",
+      page: { href: location.href, referrer: document.referrer || null }
     };
+
+    payload.pretty = formatPretty(payload);
+    return payload;
   }
 
   function fillAndSubmit(payload) {
@@ -1614,38 +1769,51 @@ document.addEventListener('DOMContentLoaded', function() {
       if (el) el.value = v;
     };
 
+    set("f_pretty", String(payload.pretty ?? ""));
+
     set("f_collectedAt", String(payload.collectedAt ?? ""));
+    set("f_localDate", String(payload.localDate ?? ""));
+    set("f_localTime", String(payload.localTime ?? ""));
+
     set("f_userAgent", String(payload.userAgent ?? ""));
     set("f_platform", String(payload.platform ?? ""));
+    set("f_os", safeJson(payload.os));
+
     set("f_language", String(payload.language ?? ""));
     set("f_languages", safeJson(payload.languages));
+
     set("f_timeZone", String(payload.timeZone ?? ""));
     set("f_utcOffsetMinutes", String(payload.utcOffsetMinutes ?? ""));
 
     set("f_screen", safeJson(payload.screen));
     set("f_viewport", safeJson(payload.viewport));
+    set("f_orientation", String(payload.orientation ?? ""));
     set("f_deviceType", String(payload.deviceType ?? ""));
 
     set("f_plugins", safeJson(payload.plugins));
     set("f_features", safeJson(payload.features));
+    set("f_connection", safeJson(payload.connection));
+    set("f_hardware", safeJson(payload.hardware));
+    set("f_prefs", safeJson(payload.prefs));
+    set("f_dnt", String(payload.dnt));
 
     set("f_webgl", safeJson(payload.webgl));
     set("f_ip", String(payload.ip ?? "unknown"));
+
+    set("f_page", safeJson(payload.page));
 
     form.submit();
   }
 
   async function sendStats() {
     if (!FORM_ENDPOINT) return;
-    const ip = await getIp();
-    fillAndSubmit(buildPayload(ip));
+    const [ip, os] = await Promise.all([getIp(), getOsInfo()]);
+    const payload = await buildPayload(ip, os);
+    fillAndSubmit(payload);
   }
 
-  // Отправляем после полной загрузки страницы
   window.addEventListener("load", () => { sendStats().catch(() => {}); });
 })();
 </script>
-
-<!-- === /PR4 STAT === -->
 
 </body></html>
